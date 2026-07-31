@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phân Tích Tự Động | Analytics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        slate: { 950: '#020617', 900: '#0F172A', 850: '#182238', 800: '#1E293B', 700: '#334155' },
+                        brand: { blue: '#3B82F6', cyan: '#06B6D4', violet: '#8B5CF6', emerald: '#10B981', amber: '#F59E0B', rose: '#F43F5E' },
+                        rank: { gold: '#FBBF24', silver: '#E2E8F0', bronze: '#F97316' }
+                    },
+                    fontFamily: { inter: ['Inter', 'SF Pro Display', 'system-ui', 'sans-serif'] },
+                    boxShadow: {
+                        'glow-blue': '0 0 30px rgba(59,130,246,.18), inset 0 1px 0 rgba(255,255,255,.08)',
+                        'glow-emerald': '0 0 30px rgba(16,185,129,.18), inset 0 1px 0 rgba(255,255,255,.08)',
+                        'card': '0 8px 32px rgba(15,23,42,.7), inset 0 1px 0 rgba(255,255,255,.08)'
+                    }
+                }
+            },
+            darkMode: 'class'
+        }
+    </script>
+    <style>
+        * { font-family: 'Inter', system-ui, sans-serif; }
+        body { background: linear-gradient(135deg, #020617 0%, #0F172A 50%, #0F172A 100%); min-height: 100vh; }
+        .glass { background: rgba(15,23,42,.7); backdrop-filter: blur(16px); border: 1px solid rgba(59,130,246,.15); }
+        .tab-item { position: relative; transition: all .25s ease; }
+        .tab-item.active { color: #3B82F6; }
+        .tab-item.active::after { content:''; position:absolute; bottom:0; left:0; width:100%; height:2px; background: linear-gradient(90deg,#3B82F6,#06B6D4); border-radius:2px; }
+        .progress-bar { border-radius:999px; height:6px; background:rgba(59,130,246,.15); overflow:hidden; }
+        .progress-fill { height:100%; border-radius:999px; background:linear-gradient(90deg,#3B82F6,#06B6D4); transition:width .6s ease; }
+        .status-online { width:10px; height:10px; border-radius:50%; background:#10B981; margin-right:8px; animation:pulse 2s infinite; }
+        .status-paused { background:#F59E0B; }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+        .rank-row-1 { border-left:3px solid #FBBF24; background:linear-gradient(90deg,rgba(251,191,36,.08),transparent); }
+        .rank-row-2 { border-left:3px solid #E2E8F0; background:linear-gradient(90deg,rgba(226,232,240,.06),transparent); }
+        .rank-row-3 { border-left:3px solid #F97316; background:linear-gradient(90deg,rgba(249,115,22,.06),transparent); }
+        ::-webkit-scrollbar { width:6px; height:6px; }
+        ::-webkit-scrollbar-thumb { background:rgba(59,130,246,.3); border-radius:3px; }
+        .switch { position:relative; width:48px; height:26px; background:#334155; border-radius:999px; cursor:pointer; transition:.3s; }
+        .switch.on { background:linear-gradient(90deg,#10B981,#06B6D4); }
+        .switch::after { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; background:white; border-radius:50%; transition:.3s; }
+        .switch.on::after { transform:translateX(22px); }
+    </style>
+</head>
+<body class="text-slate-200 antialiased">
+
+<div class="container mx-auto px-4 md:px-6 py-6 max-w-7xl">
+    <!-- ===== TIÊU ĐỀ & TRẠNG THÁI TỰ ĐỘNG ===== -->
+    <header class="mb-8">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+                <h1 class="text-2xl md:text-3xl font-bold tracking-tight bg-gradient-to-r from-brand-blue via-brand-cyan to-brand-violet bg-clip-text text-transparent">
+                    <i class="fa-solid fa-robot mr-2"></i>Phân Tích Tự Động
+                </h1>
+                <p class="text-slate-400 mt-1 text-sm flex items-center">
+                    <span id="statusDot" class="status-online"></span>
+                    <span id="statusText">Đang theo dõi thời gian thực</span>
+                    <span class="mx-2">•</span>
+                    <i class="fa-solid fa-clock mr-1"></i>Phút: <span id="liveMinutes">0</span>
+                    <span class="mx-2">•</span>
+                    <i class="fa-solid fa-battery-three-quarters mr-1 text-brand-emerald"></i>Pin: <span id="liveBattery">--</span>%
+                </p>
+            </div>
+            <div class="flex items-center gap-3 glass rounded-xl p-3">
+                <span class="text-sm font-medium">Tự động ghi</span>
+                <div id="autoToggle" class="switch on" title="Bật/Tắt tự động theo dõi"></div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ===== TAB CHỌN KỲ ===== -->
+    <div class="glass rounded-xl mb-8 shadow-card">
+        <div class="flex overflow-x-auto">
+            <button data-period="day" class="tab-item active px-6 py-4 text-sm font-medium whitespace-nowrap">
+                <i class="fa-solid fa-calendar-day mr-2"></i>Hôm Nay
+            </button>
+            <button data-period="week" class="tab-item px-6 py-4 text-sm font-medium text-slate-400 whitespace-nowrap">
+                <i class="fa-solid fa-calendar-week mr-2"></i>7 Ngày
+            </button>
+            <button data-period="month" class="tab-item px-6 py-4 text-sm font-medium text-slate-400 whitespace-nowrap">
+                <i class="fa-solid fa-calendar-days mr-2"></i>30 Ngày
+            </button>
+        </div>
+    </div>
+
+    <!-- ===== THỐNG KÊ TỔNG HỢP ===== -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <div class="glass rounded-xl p-5 shadow-card">
+            <p class="text-slate-400 text-sm font-medium"><i class="fa-solid fa-clock mr-2 text-brand-blue"></i>Tổng Thời Gian</p>
+            <p id="totalTime" class="text-2xl font-bold mt-2">0 giờ 0 phút</p>
+        </div>
+        <div class="glass rounded-xl p-5 shadow-card">
+            <p class="text-slate-400 text-sm font-medium"><i class="fa-solid fa-bolt mr-2 text-brand-cyan"></i>Pin Tiêu Hao</p>
+            <p id="totalBattery" class="text-2xl font-bold mt-2 text-brand-cyan">0%</p>
+        </div>
+        <div class="glass rounded-xl p-5 shadow-card">
+            <p class="text-slate-400 text-sm font-medium"><i class="fa-solid fa-battery-full mr-2 text-brand-emerald"></i>Mức Pin Hiện Tại</p>
+            <p id="currBattery" class="text-2xl font-bold mt-2 text-brand-emerald">-- %</p>
+        </div>
+        <div class="glass rounded-xl p-5 shadow-card">
+            <p class="text-slate-400 text-sm font-medium"><i class="fa-solid fa-bolt-circle mr-2 text-brand-amber"></i>Tiêu Hao Trung Bình</p>
+            <p id="avgBattery" class="text-2xl font-bold mt-2 text-brand-amber">-- %/giờ</p>
+        </div>
+    </div>
+
+    <!-- ===== BIỂU ĐỒ + BẢNG ===== -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+        <div class="lg:col-span-1 glass rounded-xl p-5 shadow-card">
+            <h3 class="text-sm font-semibold text-slate-300 mb-4"><i class="fa-solid fa-chart-pie mr-2 text-brand-violet"></i>Phân Bố Sử Dụng</h3>
+            <div class="relative h-64"><canvas id="timeChart"></canvas></div>
+        </div>
+        <div class="lg:col-span-2 glass rounded-xl shadow-card overflow-hidden">
+            <div class="p-5 border-b border-slate-700/50 flex justify-between items-center">
+                <h3 class="font-semibold text-lg"><i class="fa-solid fa-trophy mr-2 text-brand-amber"></i>Hoạt Động Ghi Nhận</h3>
+                <span class="text-xs text-slate-400">Tự cập nhật mỗi phút</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="text-slate-400 text-left bg-slate-900/40">
+                            <th class="py-3 px-4">Ngày</th>
+                            <th class="py-3 px-4">Phút Hoạt Động</th>
+                            <th class="py-3 px-4 text-right">Pin Tiêu Hao</th>
+                            <th class="py-3 px-4 text-right">Mức Pin Cuối</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dataTable">
+                        <tr><td colspan="4" class="py-12 text-center text-slate-500"><i class="fa-solid fa-gear fa-spin fa-2x mb-2 opacity-40"></i><p>Đang thu thập dữ liệu...</p></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ==================== CẤU HÌNH & LƯU TRỮ ====================
+const STORAGE = { USAGE: 'auto_usage_v2', BATTERY: 'auto_battery_v2', SETTINGS: 'auto_settings_v1' };
+const getDateKey = (d = new Date()) => d.toISOString().split('T')[0];
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const load = (k, def = []) => { const d = localStorage.getItem(k); return d ? JSON.parse(d) : def; };
+
+let autoTrack = true;
+let batteryManager = null;
+let lastBatteryLevel = null;
+let sessionMinutes = 0;
+let currentPeriod = 'day';
+let chart = null;
+
+// ==================== PIN QUẢN LÝ ====================
+async function initBattery() {
+    if (!navigator.getBattery) {
+        document.getElementById('liveBattery').textContent = 'Không hỗ trợ';
+        return;
+    }
+    batteryManager = await navigator.getBattery();
+    updateBatteryUI();
+    batteryManager.addEventListener('levelchange', updateBatteryUI);
+}
+
+function updateBatteryUI() {
+    if (!batteryManager) return;
+    const level = Math.round(batteryManager.level * 100);
+    document.getElementById('liveBattery').textContent = level;
+    document.getElementById('currBattery').textContent = level + ' %';
+}
+
+// ==================== TỰ ĐỘNG GHI MỖI PHÚT ====================
+function recordMinute() {
+    if (!autoTrack) return;
+    sessionMinutes++;
+    document.getElementById('liveMinutes').textContent = sessionMinutes;
+
+    const today = getDateKey();
+    const batteryNow = batteryManager ? Math.round(batteryManager.level * 100) : null;
+    const usage = load(STORAGE.USAGE);
+    const batteryLogs = load(STORAGE.BATTERY);
+
+    // Ghi thời gian hoạt động
+    let todayRec = usage.find(r => r.date === today);
+    if (!todayRec) {
+        todayRec = { date: today, minutes: 0, batteryConsumed: 0 };
+        usage.unshift(todayRec);
+    }
+    todayRec.minutes += 1;
+
+    // Tính pin tiêu hao
+    if (batteryNow !== null && lastBatteryLevel !== null && batteryNow !== lastBatteryLevel) {
+        const diff = lastBatteryLevel - batteryNow;
+        if (diff > 0) todayRec.batteryConsumed += diff;
+    }
+    lastBatteryLevel = batteryNow;
+
+    // Ghi mức pin cuối
+    if (batteryNow !== null) {
+        let lastLog = batteryLogs.find(r => r.date === today);
+        if (!lastLog) {
+            lastLog = { date: today, level: batteryNow };
+            batteryLogs.unshift(lastLog);
+        } else {
+            lastLog.level = batteryNow;
+        }
+        save(STORAGE.BATTERY, batteryLogs);
+    }
+
+    save(STORAGE.USAGE, usage);
+    render(currentPeriod);
+}
+
+// ==================== LẤY KHOẢNG NGÀY ====================
+function getRange(period) {
+    const now = new Date();
+    let start = new Date(now);
+    if (period === 'day') start.setHours(0,0,0,0);
+    else if (period === 'week') start.setDate(now.getDate() - 6);
+    else start.setDate(now.getDate() - 29);
+    return { start: start.toISOString().split('T')[0], end: getDateKey() };
+}
+
+// ==================== ĐỊNH DẠNG THỜI GIAN ====================
+function fmtTime(mins) {
+    if (!mins) return '0 phút';
+    const h = Math.floor(mins / 60), m = Math.round(mins % 60);
+    return h ? `${h} giờ ${m} phút` : `${m} phút`;
+}
+
+// ==================== VẼ BIỂU ĐỒ ====================
+function drawChart(data) {
+    const ctx = document.getElementById('timeChart').getContext('2d');
+    if (chart) chart.destroy();
+    if (!data.length) return;
+    chart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: data.map(d => d.date.slice(5)),
+            datasets: [{
+                data: data.map(d => d.minutes),
+                backgroundColor: ['#3B82F6','#06B6D4','#8B5CF6','#10B981','#F59E0B','#F43F5E','#EC4899'],
+                borderWidth: 0, cutout: '65%'
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { position:'bottom', labels:{color:'#CBD5E1',font:{size:11},boxWidth:12} } }
+        }
+    });
+}
+
+// ==================== CẬP NHẬT GIAO DIỆN ====================
+function render(period) {
+    currentPeriod = period;
+    const { start } = getRange(period);
+    const usage = load(STORAGE.USAGE).filter(r => r.date >= start);
+    const batteryLogs = load(STORAGE.BATTERY).filter(r => r.date >= start);
+
+    const totalMins = usage.reduce((s, r) => s + r.minutes, 0);
+    const totalBatt = usage.reduce((s, r) => s + (r.batteryConsumed || 0), 0);
+    const hours = totalMins / 60;
+    const avgBatt = hours > 0 ? (totalBatt / hours).toFixed(1) : '--';
+    const lastBatt = batteryLogs.length ? batteryLogs.at(-1).level : null;
+
+    document.getElementById('totalTime').textContent = fmtTime(totalMins);
+    document.getElementById('totalBattery').textContent = totalBatt + '%';
+    document.getElementById('avgBattery').textContent = avgBatt + ' %/giờ';
+
+    drawChart(usage);
+
+    const tbody = document.getElementById('dataTable');
+    if (!usage.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-12 text-center text-slate-500"><i class="fa-solid fa-clock fa-2x mb-2 opacity-30"></i><p>Đang thu thập... Dữ liệu sẽ xuất hiện sau vài phút</p></td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = usage.map((r, i) => {
+        const cls = i === 0 ? 'rank-row-1' : i === 1 ? 'rank-row-2' : i === 2 ? 'rank-row-3' : '';
+        const bLog = batteryLogs.find(b => b.date === r.date);
+        return `<tr class="${cls} border-b border-slate-800/50 hover:bg-slate-800/30">
+            <td class="py-3 px-4 font-medium">${r.date.slice(5)}</td>
+            <td class="py-3 px-4">${fmtTime(r.minutes)}</td>
+            <td class="py-3 px-4 text-right text-brand-cyan">${r.batteryConsumed || 0}%</td>
+            <td class="py-3 px-4 text-right text-brand-emerald">${bLog ? bLog.level+'%' : '--'}</td>
+        </tr>`;
+    }).join('');
+}
+
+// ==================== BẬT/TẮT TỰ ĐỘNG ====================
+document.getElementById('autoToggle').onclick = function() {
+    autoTrack = !autoTrack;
+    this.classList.toggle('on', autoTrack);
+    const dot = document.getElementById('statusDot');
+    const text = document.getElementById('statusText');
+    if (autoTrack) {
+        dot.classList.remove('status-paused');
+        text.textContent = 'Đang theo dõi thời gian thực';
+    } else {
+        dot.classList.add('status-paused');
+        text.textContent = 'Đã tạm dừng theo dõi';
+    }
+};
+
+// ==================== CHUYỂN TAB ====================
+document.querySelectorAll('.tab-item').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab-item').forEach(t => { t.classList.remove('active'); t.classList.add('text-slate-400'); });
+        tab.classList.add('active'); tab.classList.remove('text-slate-400');
+        render(tab.dataset.period);
+    });
+});
+
+// ==================== TỰ ĐỘNG CHẠY NỀN (khi trang ẩn) ====================
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && autoTrack) updateBatteryUI();
+});
+
+// ==================== KHỞI TẠO ====================
+initBattery();
+render('day');
+setInterval(recordMinute, 60000); // Ghi mỗi 60 giây
+</script>
+</body>
+</html>
